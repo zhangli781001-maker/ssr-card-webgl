@@ -1,0 +1,773 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>卡片 Shader · Blender → WebGL</title>
+<style>
+  :root{
+    --bg:#0e0e11; --ink:#eceae4; --muted:#8b887f; --line:rgba(255,255,255,.09);
+    --accent:#d8a657; --panel:rgba(16,16,20,.82);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  #c.drag{cursor:grabbing}
+  .vignette{position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(120% 90% at 50% 45%,rgba(0,0,0,0) 40%,rgba(0,0,0,.55) 100%)}
+
+  .head{position:fixed;top:26px;left:30px;pointer-events:none;max-width:min(44ch,42vw)}
+  .kicker{font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.16em;
+    color:var(--accent);text-transform:uppercase;margin-bottom:12px}
+  h1{margin:0;font-size:25px;line-height:1.25;font-weight:600;letter-spacing:-.015em}
+  h1 em{font-style:normal;color:var(--muted)}
+  .chain{margin-top:13px;font:11.5px/1.85 ui-monospace,Menlo,Consolas,monospace;color:var(--muted)}
+  .chain b{color:#c9c6bd;font-weight:500}
+  .chain .arrow{color:#5c5a54;padding:0 2px}
+
+  .panel{position:fixed;top:26px;right:26px;width:306px;max-height:calc(100vh - 52px);
+    overflow:auto;background:var(--panel);backdrop-filter:blur(18px) saturate(1.1);
+    border:1px solid var(--line);border-radius:14px;padding:18px 18px 14px;
+    box-shadow:0 24px 60px -24px rgba(0,0,0,.8)}
+  .panel::-webkit-scrollbar{width:8px}
+  .panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:8px}
+  .panel h2{margin:0 0 10px;font:11px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.15em;
+    color:var(--muted);text-transform:uppercase;font-weight:500}
+  .row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:12px 0 4px}
+  .row label{font-size:12.5px;color:#cfccc4}
+  .row .val{font:11.5px/1 ui-monospace,Menlo,Consolas,monospace;color:var(--accent)}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:16px;background:transparent;
+    margin:0;display:block;cursor:ew-resize}
+  input[type=range]::-webkit-slider-runnable-track{height:2px;background:rgba(255,255,255,.16);border-radius:2px}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;border-radius:50%;
+    background:var(--accent);margin-top:-4.5px;box-shadow:0 0 0 3px rgba(216,166,87,.16)}
+  input[type=range]::-moz-range-track{height:2px;background:rgba(255,255,255,.16)}
+  input[type=range]::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--accent)}
+
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:15px 0 4px}
+  button{font:12px/1.2 system-ui,"Microsoft YaHei",sans-serif;color:#dedbd4;background:rgba(255,255,255,.05);
+    border:1px solid var(--line);border-radius:8px;padding:9px 8px;cursor:pointer;transition:.15s}
+  button:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.2)}
+  button.wide{grid-column:1/-1}
+  button.ghost{background:transparent;color:var(--muted)}
+
+  .readout{margin-top:15px;padding-top:13px;border-top:1px solid var(--line);
+    font:11.5px/1.9 ui-monospace,Menlo,Consolas,monospace;color:var(--muted)}
+  .readout .kv{display:flex;justify-content:space-between;gap:8px}
+  .readout .kv span:last-child{color:#dedbd4}
+  .readout .bar{height:3px;background:rgba(255,255,255,.1);border-radius:3px;margin-top:9px;overflow:hidden}
+  .readout .note{margin-top:8px;font-size:10.5px;color:#6d6a63}
+  .readout .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#5d4f33,var(--accent));
+    transition:width .06s linear}
+
+  .foot{position:fixed;left:30px;bottom:24px;font-size:11.5px;color:#6f6c65;pointer-events:none}
+  .foot kbd{font:11px ui-monospace,Menlo,Consolas,monospace;padding:1px 5px;border:1px solid var(--line);
+    border-radius:4px;color:#a9a69e}
+  .drop{position:fixed;inset:0;display:none;place-items:center;background:rgba(8,8,10,.72);
+    backdrop-filter:blur(4px);font-size:15px;z-index:9}
+  .drop.on{display:grid}
+  .err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:40px;
+    font-size:14px;color:#e7b3a3;background:#0e0e11;z-index:20}
+  @media (max-width:820px){
+    .head{max-width:72vw} h1{font-size:19px} .chain{display:none}
+    .panel{left:16px;right:16px;top:auto;bottom:16px;width:auto;max-height:43vh}
+    .foot{display:none}
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="vignette"></div>
+
+<div class="head">
+  <div class="kicker">Blender → WebGL · 材质移植</div>
+  <h1>卡片上的<em>视角闪白</em> shader</h1>
+  <div class="chain">
+    <b>LayerWeight</b><span class="arrow">›</span>Facing<span class="arrow">›</span><b>Gamma</b> 0.571<span class="arrow">›</span><b>ColorRamp</b> 0.15→0.2455<span class="arrow">›</span><b>Emission</b><span class="arrow">›</span><b>Add</b>
+  </div>
+</div>
+
+<aside class="panel">
+  <h2>节点参数（与 .blend 一致）</h2>
+
+  <div class="row"><label>Layer Weight · Blend</label><span class="val" id="vBlend">0.720</span></div>
+  <input type="range" id="sBlend" min="0.02" max="0.98" step="any" value="0.72">
+
+  <div class="row"><label>Gamma</label><span class="val" id="vGamma">0.571</span></div>
+  <input type="range" id="sGamma" min="0.2" max="2" step="any" value="0.571">
+
+  <div class="row"><label>ColorRamp · 黑点</label><span class="val" id="vRampA">0.150</span></div>
+  <input type="range" id="sRampA" min="0" max="1" step="any" value="0.15">
+
+  <div class="row"><label>ColorRamp · 白点</label><span class="val" id="vRampB">0.2455</span></div>
+  <input type="range" id="sRampB" min="0" max="1" step="any" value="0.2455">
+
+  <div class="row"><label>Emission · 强度</label><span class="val" id="vEmis">1.000</span></div>
+  <input type="range" id="sEmis" min="0" max="4" step="any" value="1">
+
+  <div class="row"><label>Mapping · UV 偏移</label><span class="val" id="vShift">0.000</span></div>
+  <input type="range" id="sShift" min="0" max="1" step="any" value="0">
+
+  <div class="row"><label>卡片边缘厚度</label><span class="val" id="vThick">0.030</span></div>
+  <input type="range" id="sThick" min="0" max="0.16" step="any" value="0.03">
+
+  <div class="btns">
+    <button class="wide" id="bBlender">还原 Blender 视角（64°）</button>
+    <button id="bFront">正面视角</button>
+    <button id="bReset">重置参数</button>
+    <button class="wide ghost" id="bTex">载入贴图（或把图片拖进窗口）</button>
+  </div>
+
+  <div class="readout">
+    <div class="kv"><span>N·V（卡面中心）</span><span id="rNdotV">—</span></div>
+    <div class="kv"><span>Facing</span><span id="rFacing">—</span></div>
+    <div class="kv"><span>Gamma 之后</span><span id="rGamma">—</span></div>
+    <div class="kv"><span>Ramp → Emission</span><span id="rEmis">—</span></div>
+    <div class="bar"><i id="rBar"></i></div>
+    <div class="note">以上读数为卡面中心点</div>
+  </div>
+</aside>
+
+<div class="foot">拖动旋转 · 滚轮缩放 · <kbd>R</kbd> 复位 · <kbd>空格</kbd> 自动摆动</div>
+<div class="drop" id="drop">松手载入贴图</div>
+<div class="err" id="err">这个浏览器没有可用的 WebGL2，无法运行该 shader 演示。</div>
+<input type="file" id="file" accept="image/*" hidden>
+
+<script>
+"use strict";
+/* =====================================================================
+   卡片 shader —— 从 Blender 材质逐节点移植
+   ---------------------------------------------------------------------
+   原始节点图（.blend 的「材质」）：
+     Layer Weight(Facing, blend=.72) → Gamma(.571) → ColorRamp(.15 黑, .2455 白)
+       → Emission(1.0) → Add Shader ⊕ Principled BSDF → Material Output
+     Texture Coordinate(UV) → Mapping(Location = 世界→相机矢量的 Z) → Image Texture
+       → Principled BSDF(Base Color)
+
+   探针渲染实测（见 readme）：
+     · Layer Weight Facing = 1 - cos^k，k = 2·blend（blend ≤ .5），
+        blend > .5 时 k = 2b / (1-(2b-1)²)（.72 → 1.786，与渲染像素一致）
+     · Gamma 节点 = pow(x, gamma)
+     · ColorRamp = 两点线性插值
+   ===================================================================== */
+
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+if (!gl) { document.getElementById('err').style.display = 'grid'; throw new Error('no webgl2'); }
+
+/* ---------- 极简 mat4 ---------- */
+const M4 = {
+  ident: () => new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]),
+  perspFovY(fovy, aspect, near, far) {
+    const f = 1 / Math.tan(fovy / 2), o = new Float32Array(16);
+    o[0] = f / aspect; o[5] = f; o[10] = (far + near) / (near - far); o[11] = -1;
+    o[14] = 2 * far * near / (near - far);
+    return o;
+  },
+  ortho(l, r, b, t, n, f) {
+    const o = new Float32Array(16);
+    o[0] = 2 / (r - l); o[5] = 2 / (t - b); o[10] = -2 / (f - n);
+    o[12] = -(r + l) / (r - l); o[13] = -(t + b) / (t - b); o[14] = -(f + n) / (f - n); o[15] = 1;
+    return o;
+  },
+  lookAt(eye, ctr, up) {
+    let zx = eye[0]-ctr[0], zy = eye[1]-ctr[1], zz = eye[2]-ctr[2];
+    let l = Math.hypot(zx, zy, zz) || 1; zx/=l; zy/=l; zz/=l;
+    let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
+    l = Math.hypot(xx, xy, xz) || 1; xx/=l; xy/=l; xz/=l;
+    const yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+    const o = new Float32Array(16);
+    o[0]=xx; o[1]=yx; o[2]=zx; o[3]=0;
+    o[4]=xy; o[5]=yy; o[6]=zy; o[7]=0;
+    o[8]=xz; o[9]=yz; o[10]=zz; o[11]=0;
+    o[12]=-(xx*eye[0]+xy*eye[1]+xz*eye[2]);
+    o[13]=-(yx*eye[0]+yy*eye[1]+yz*eye[2]);
+    o[14]=-(zx*eye[0]+zy*eye[1]+zz*eye[2]);
+    o[15]=1;
+    return o;
+  }
+};
+/* Blender: 50mm / 36mm 传感器，sensor_fit=AUTO（横向）
+   演示默认用 135mm 长焦 + 更远机位：卡片大小不变，但卡片两端的视角跨度
+   从 ~15° 降到 ~5°，不会把 ColorRamp 的阈值带切成一条硬边。 */
+const SENSOR_MM = 36;
+function projFromLens(aspect, lens, near, far) {
+  const fovY = 2 * Math.atan((SENSOR_MM / 2) / lens / aspect);
+  return M4.perspFovY(fovY, aspect, near, far);
+}
+
+/* ---------- 卡片几何：圆角矩形 + 倒角厚度 ---------- */
+const CARD_HALF = 1.0;      // 与 .blend 的 2×2 平面同尺度
+const CORNER_R = 0.15;
+
+function roundedOutline(radius, segs = 8) {
+  const h = CARD_HALF, r = Math.min(radius, h);
+  const cx = [h - r, -h + r, -h + r, h - r];
+  const cy = [h - r, h - r, -h + r, -h + r];
+  const a0 = [0, Math.PI / 2, Math.PI, Math.PI * 1.5];
+  const pts = [];
+  for (let c = 0; c < 4; c++)
+    for (let i = 0; i <= segs; i++) {
+      const a = a0[c] + (i / segs) * (Math.PI / 2);
+      pts.push({ x: cx[c] + Math.cos(a) * r, y: cy[c] + Math.sin(a) * r,
+                 nx: Math.cos(a), ny: Math.sin(a) });
+    }
+  return pts;
+}
+
+/* 4 圈环：正面内缘 / 正面倒角外沿 / 背面倒角外沿 / 背面内缘 */
+function buildCard(thickness, chamfer, radius) {
+  const hz = Math.max(thickness, 1e-4) * 0.5;
+  const rr = (radius === undefined) ? CORNER_R : Math.max(radius, 0);
+  const ch = Math.min(Math.max(chamfer, 0), hz * 0.95, Math.max(rr, 0.02) * 0.5);
+  const base = roundedOutline(rr);
+  const n = base.length;
+  const P = [], N = [], UV = [], IDX = [];
+  const uv = (x, y) => [(x + CARD_HALF) / (2 * CARD_HALF), (y + CARD_HALF) / (2 * CARD_HALF)];
+  const push = (x, y, z, nx, ny, nz) => {
+    P.push(x, y, z); N.push(nx, ny, nz);
+    const [u, v] = uv(x, y); UV.push(u, v);
+    return P.length / 3 - 1;
+  };
+  const l1 = Math.hypot(1, 1);
+  const r0 = base.map(p => { const x = p.x - p.nx * ch, y = p.y - p.ny * ch; return push(x, y,  hz, 0, 0, 1); });
+  const r1 = base.map(p => push(p.x, p.y,  hz - ch, p.nx / l1, p.ny / l1,  1 / l1));
+  const r2 = base.map(p => push(p.x, p.y, -hz + ch, p.nx / l1, p.ny / l1, -1 / l1));
+  const r3 = base.map(p => { const x = p.x - p.nx * ch, y = p.y - p.ny * ch; return push(x, y, -hz, 0, 0, -1); });
+  const cF = push(0, 0,  hz, 0, 0,  1);
+  const cB = push(0, 0, -hz, 0, 0, -1);
+
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    IDX.push(cF, r0[i], r0[j]);                                        // 正面
+    IDX.push(r0[i], r1[i], r1[j], r0[i], r1[j], r0[j]);                // 正面倒角
+    IDX.push(r1[i], r2[i], r2[j], r1[i], r2[j], r1[j]);                // 侧面
+    IDX.push(r2[i], r3[i], r3[j], r2[i], r3[j], r2[j]);                // 背面倒角
+    IDX.push(cB, r3[j], r3[i]);                                        // 背面
+  }
+  return { P: new Float32Array(P), N: new Float32Array(N), UV: new Float32Array(UV), IDX: new Uint32Array(IDX) };
+}
+
+/* ---------- 着色器 ---------- */
+const VS = `#version 300 es
+in vec3 aPos; in vec3 aNor; in vec2 aUV;
+uniform mat4 uProj, uView, uModel;
+out vec3 vWorld; out vec3 vNor; out vec2 vUV;
+void main(){
+  vec4 w = uModel * vec4(aPos, 1.0);
+  vWorld = w.xyz;
+  vNor = mat3(uModel) * aNor;
+  vUV = aUV;
+  gl_Position = uProj * uView * w;
+}`;
+
+const FS = `#version 300 es
+precision highp float;
+in vec3 vWorld; in vec3 vNor; in vec2 vUV;
+
+uniform sampler2D uTex;
+uniform vec3  uCam, uLight;
+uniform float uLightPower;
+uniform float uBlend, uGamma, uRampA, uRampB, uEmis, uShift, uRough;
+uniform int   uProbe;   // 1 = 直接输出线性 emission（数值校验用）
+
+out vec4 fragColor;
+const float PI = 3.14159265359;
+
+float D_GGX(float NoH, float a){
+  float a2 = a * a;
+  float d = NoH * NoH * (a2 - 1.0) + 1.0;
+  return a2 / (PI * d * d);
+}
+float V_Smith(float NoV, float NoL, float a){
+  float a2 = a * a;
+  float gv = NoL * sqrt(NoV*NoV * (1.0 - a2) + a2);
+  float gl = NoV * sqrt(NoL*NoL * (1.0 - a2) + a2);
+  return 0.5 / max(gv + gl, 1e-5);
+}
+vec3 toSRGB(vec3 c){
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(hi, lo, step(c, vec3(0.0031308)));
+}
+
+void main(){
+  vec3 N = normalize(vNor);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(uCam - vWorld);
+  float NdotV = clamp(dot(N, V), 0.0, 1.0);
+
+  /* ===== Layer Weight · Facing  （实测：1 - cos^k） ===== */
+  float twoB = 2.0 * uBlend;
+  float k = (twoB <= 1.0)
+      ? max(twoB, 1e-3)
+      : twoB / max(1.0 - pow(twoB - 1.0, 2.0), 1e-3);
+  float facing = 1.0 - pow(NdotV, k);
+
+  /* ===== Gamma 节点 ===== */
+  float g = pow(clamp(facing, 0.0, 1.0), uGamma);
+
+  /* ===== ColorRamp（黑 → 白，线性） ===== */
+  float t = clamp((g - uRampA) / max(uRampB - uRampA, 1e-5), 0.0, 1.0);
+  vec3 emission = vec3(t) * uEmis;
+
+  if (uProbe == 1) { fragColor = vec4(emission, 1.0); return; }
+
+  /* ===== Principled BSDF（近似） ===== */
+  vec3 albedo = texture(uTex, vUV + uShift).rgb;
+  vec3 Ld = uLight - vWorld;
+  float dist = max(length(Ld), 1e-3);
+  vec3 L = Ld / dist;
+  float radiance = uLightPower / (4.0 * PI * dist * dist);
+  float NoL = max(dot(N, L), 0.0);
+
+  vec3 diffuse = albedo / PI * radiance * NoL;
+
+  float a = max(uRough * uRough, 1e-3);
+  vec3 H = normalize(L + V);
+  float NoH = clamp(dot(N, H), 0.0, 1.0);
+  float VoH = clamp(dot(V, H), 0.0, 1.0);
+  float NoV = max(NdotV, 1e-4);
+  float F = 0.04 + 0.96 * pow(1.0 - VoH, 5.0);
+  vec3 spec = vec3(D_GGX(NoH, a) * V_Smith(NoV, max(NoL, 1e-4), a) * F) * radiance * NoL;
+
+  vec3 color = diffuse + spec + emission;
+
+  /* ===== 显示变换：Reinhard，贴近 Blender 的 AgX 观感 ===== */
+  color = color / (color + 1.0);
+  color = toSRGB(color);
+
+  float dith = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  fragColor = vec4(color + dith, 1.0);
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+
+const U = {};
+['uProj','uView','uModel','uTex','uCam','uLight','uLightPower','uBlend','uGamma','uRampA','uRampB',
+ 'uEmis','uShift','uRough','uProbe'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+
+/* ---------- 网格 ---------- */
+let mesh = null;
+function disposeMesh(m) {
+  if (!m) return;
+  gl.deleteVertexArray(m.vao);
+  m.buffers.forEach(b => gl.deleteBuffer(b));
+}
+function uploadCard(thickness, chamfer, radius) {
+  const g = buildCard(thickness, chamfer, radius);
+  const vao = gl.createVertexArray();
+  const buffers = [];
+  gl.bindVertexArray(vao);
+  const mk = (data, loc, size) => {
+    const b = gl.createBuffer(); buffers.push(b);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  };
+  mk(g.P, 0, 3); mk(g.N, 1, 3); mk(g.UV, 2, 2);
+  const ib = gl.createBuffer(); buffers.push(ib);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, g.IDX, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  disposeMesh(mesh);
+  mesh = { vao, count: g.IDX.length, buffers };
+}
+
+/* ---------- 默认卡面贴图（程序绘制） ---------- */
+function drawCardFace(size = 1024) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const x = cv.getContext('2d');
+  const S = size;
+
+  const bg = x.createLinearGradient(0, 0, S * 0.55, S);
+  bg.addColorStop(0, '#1e222e'); bg.addColorStop(.5, '#12141b'); bg.addColorStop(1, '#090a0e');
+  x.fillStyle = bg; x.fillRect(0, 0, S, S);
+
+  const glow = x.createRadialGradient(S * .82, S * .12, 0, S * .82, S * .12, S * .72);
+  glow.addColorStop(0, 'rgba(126,166,255,.30)');
+  glow.addColorStop(.55, 'rgba(70,100,190,.06)');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = glow; x.fillRect(0, 0, S, S);
+
+  x.strokeStyle = 'rgba(255,255,255,.045)'; x.lineWidth = 1;
+  for (let i = 0; i <= 16; i++) {
+    const p = (i / 16) * S;
+    x.beginPath(); x.moveTo(p, 0); x.lineTo(p, S); x.stroke();
+    x.beginPath(); x.moveTo(0, p); x.lineTo(S, p); x.stroke();
+  }
+
+  const cx = S * .5, cy = S * .47, R = S * .175;
+  const gold = x.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+  gold.addColorStop(0, '#f2dcac'); gold.addColorStop(.45, '#d8a657'); gold.addColorStop(1, '#8a6127');
+  x.strokeStyle = gold; x.lineWidth = S * .005;
+  for (let i = 0; i < 2; i++) {
+    x.beginPath(); x.arc(cx, cy, R * (1 - i * .3), Math.PI * .12, Math.PI * 1.12); x.stroke();
+  }
+  x.save(); x.translate(cx, cy); x.rotate(Math.PI / 4);
+  x.lineWidth = S * .007; x.strokeRect(-R * .4, -R * .4, R * .8, R * .8); x.restore();
+  x.beginPath(); x.arc(cx, cy, R * .09, 0, Math.PI * 2); x.fillStyle = gold; x.fill();
+
+  x.strokeStyle = 'rgba(233,226,209,.20)'; x.lineWidth = S * .0035;
+  const m = S * .055;
+  x.beginPath();
+  if (x.roundRect) x.roundRect(m, m, S - m * 2, S - m * 2, S * .045); else x.rect(m, m, S - m * 2, S - m * 2);
+  x.stroke();
+
+  x.fillStyle = 'rgba(236,230,214,.94)';
+  x.font = `600 ${S * .05}px "Microsoft YaHei", system-ui, sans-serif`;
+  x.fillText('全息卡面', S * .1, S * .155);
+  x.fillStyle = 'rgba(236,230,214,.5)';
+  x.font = `500 ${S * .021}px ui-monospace, Consolas, monospace`;
+  x.fillText('S P E C I M E N   0 0 1', S * .1, S * .195);
+
+  x.fillStyle = 'rgba(216,166,87,.9)';
+  x.font = `500 ${S * .0185}px ui-monospace, Consolas, monospace`;
+  x.fillText('LAYER WEIGHT · FACING', S * .1, S * .855);
+
+  x.fillStyle = 'rgba(236,230,214,.3)';
+  for (let i = 0; i < 3; i++) x.fillRect(S * .1, S * (.885 + i * .026), S * (.3 - i * .06), S * .007);
+
+  x.fillStyle = 'rgba(216,166,87,.8)';
+  x.font = `500 ${S * .018}px ui-monospace, Consolas, monospace`;
+  x.fillText('BLENDER → WEBGL', S * .6, S * .935);
+  return cv;
+}
+
+function uploadTexture(source) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  return tex;
+}
+let tex = uploadTexture(drawCardFace());
+
+/* ---------- 状态 ---------- */
+const DEFAULTS = { blend: .72, gamma: .571, rampA: .15, rampB: .2455, emis: 1, shift: 0, rough: .5, thickness: .03 };
+const st = Object.assign({}, DEFAULTS);
+st.yaw = -0.035; st.pitch = 0.055; st.dist = 18.2; st.lens = 135;
+st.eye = null;          // 非空时直接使用该相机位置（Blender 视角）
+st.up = null;           // 非空时用它替代默认 up（复现 .blend 相机取向）
+st.autoSwing = false;
+
+const LIGHT = [4.076, 1.005, 5.904];   // .blend 中的点光位置
+const LIGHT_POWER = 1000.0;            // 1000 W
+const BLENDER_EYE = [7.3589, -6.9258, 4.9583];
+/* .blend 相机的本地 up（世界系）= 其 matrix_world 第二列，用它才能复现同一取景 */
+const BLENDER_UP = [-0.3240, 0.3054, 0.8954];
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function eyeFrom(yaw, pitch, dist) {
+  return [Math.sin(yaw) * Math.cos(pitch) * dist,
+          Math.sin(pitch) * dist,
+          Math.cos(yaw) * Math.cos(pitch) * dist];
+}
+function currentEye() { return st.eye ? st.eye : eyeFrom(st.yaw, st.pitch, st.dist); }
+/* 从「Blender 视角」切回交互时，保平滑：换算成 yaw/pitch/dist，并把距离按镜头比缩放 */
+function syncFromEye() {
+  if (!st.eye) { return; }
+  const e = st.eye, l = Math.hypot(e[0], e[1], e[2]) || 1;
+  st.pitch = Math.asin(clamp(e[1] / l, -1, 1));
+  st.yaw = Math.atan2(e[0], e[2]);
+  st.dist = clamp(l * (135 / (st.lens || 50)), 7, 40);
+  st.lens = 135;
+  st.eye = null;
+  st.up = null;
+}
+
+/* ---------- 着色链（CPU 端同款，用于读数/校验） ---------- */
+function facingOf(NdotV, blend) {
+  const twoB = 2 * blend;
+  const k = twoB <= 1 ? Math.max(twoB, 1e-3) : twoB / Math.max(1 - Math.pow(twoB - 1, 2), 1e-3);
+  return 1 - Math.pow(clamp(NdotV, 0, 1), k);
+}
+function chainOf(NdotV) {
+  const facing = facingOf(NdotV, st.blend);
+  const g = Math.pow(clamp(facing, 0, 1), st.gamma);
+  const t = clamp((g - st.rampA) / Math.max(st.rampB - st.rampA, 1e-5), 0, 1);
+  return { facing, g, t };
+}
+
+/* ---------- 渲染 ---------- */
+let raf = 0;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+}
+
+function drawScene(eye, probe) {
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.0509, 0.0509, 0.0509, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(prog);
+  const aspect = canvas.width / Math.max(canvas.height, 1);
+  gl.uniformMatrix4fv(U.uProj, false, projFromLens(aspect, st.lens, 0.05, 200));
+  gl.uniformMatrix4fv(U.uView, false, M4.lookAt(eye, [0, 0, 0], st.up || [0, 1, 0]));
+  gl.uniformMatrix4fv(U.uModel, false, M4.ident());
+  gl.uniform3fv(U.uCam, eye);
+  gl.uniform3fv(U.uLight, LIGHT);
+  gl.uniform1f(U.uLightPower, LIGHT_POWER);
+  gl.uniform1f(U.uBlend, st.blend);
+  gl.uniform1f(U.uGamma, st.gamma);
+  gl.uniform1f(U.uRampA, st.rampA);
+  gl.uniform1f(U.uRampB, st.rampB);
+  gl.uniform1f(U.uEmis, st.emis);
+  gl.uniform1f(U.uShift, st.shift);
+  gl.uniform1f(U.uRough, st.rough);
+  gl.uniform1i(U.uProbe, probe ? 1 : 0);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(U.uTex, 0);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+  gl.bindVertexArray(mesh.vao);
+  gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
+  gl.bindVertexArray(null);
+}
+
+function frame() {
+  resize();
+  drawScene(currentEye(), false);
+  updateReadout();
+  raf = requestAnimationFrame(frame);
+}
+
+/* ---------- 读数 ---------- */
+const el = id => document.getElementById(id);
+function updateReadout() {
+  const eye = currentEye();
+  const L = Math.hypot(eye[0], eye[1], eye[2]);
+  const NdotV = clamp(eye[2] / L, 0, 1);
+  const { facing, g, t } = chainOf(NdotV);
+  el('rNdotV').textContent = NdotV.toFixed(4) + '  (' + (Math.acos(NdotV) * 180 / Math.PI).toFixed(1) + '°)';
+  el('rFacing').textContent = facing.toFixed(4);
+  el('rGamma').textContent = g.toFixed(4);
+  el('rEmis').textContent = (t * st.emis).toFixed(3);
+  el('rBar').style.width = (t * 100).toFixed(1) + '%';
+}
+
+/* ---------- 控件 ---------- */
+function bind(sliderId, valId, key, digits, after) {
+  const s = el(sliderId), v = el(valId);
+  const sync = () => {
+    st[key] = parseFloat(s.value);
+    v.textContent = st[key].toFixed(digits);
+    if (after) after(st[key]);
+  };
+  s.addEventListener('input', sync);
+  sync();
+}
+bind('sBlend', 'vBlend', 'blend', 3);
+bind('sGamma', 'vGamma', 'gamma', 3);
+bind('sRampA', 'vRampA', 'rampA', 3);
+bind('sRampB', 'vRampB', 'rampB', 4);
+bind('sEmis', 'vEmis', 'emis', 3);
+bind('sShift', 'vShift', 'shift', 3);
+bind('sThick', 'vThick', 'thickness', 3, t => uploadCard(t, Math.min(0.012 + t * 0.25, 0.06)));
+
+function setSlider(id, valId, key, value, digits) {
+  el(id).value = value; st[key] = value; el(valId).textContent = Number(value).toFixed(digits);
+}
+
+el('bBlender').addEventListener('click', () => {
+  setSlider('sBlend','vBlend','blend',.72,3);
+  setSlider('sGamma','vGamma','gamma',.571,3);
+  setSlider('sRampA','vRampA','rampA',.15,3);
+  setSlider('sRampB','vRampB','rampB',.2455,4);
+  setSlider('sEmis','vEmis','emis',1,3);
+  setSlider('sShift','vShift','shift',.2413,3);
+  setSlider('sThick','vThick','thickness',0,3);
+  uploadCard(0, 0, 0);      // 直角平面：与 .blend 的 2x2 平面一致
+  st.eye = BLENDER_EYE.slice();
+  st.up = null;
+  st.lens = 50;            // 与 .blend 的 50mm 一致
+  st.autoSwing = false;
+});
+el('bFront').addEventListener('click', () => {
+  uploadCard(st.thickness, Math.min(0.012 + st.thickness * 0.25, 0.06), CORNER_R);
+  st.up = null;
+  st.eye = null; st.yaw = .02; st.pitch = .03; st.dist = 18.2; st.lens = 135;
+});
+el('bReset').addEventListener('click', () => {
+  ['blend','gamma','rampA','rampB','emis','shift','thickness'].forEach(k => {});
+  setSlider('sBlend','vBlend','blend',DEFAULTS.blend,3);
+  setSlider('sGamma','vGamma','gamma',DEFAULTS.gamma,3);
+  setSlider('sRampA','vRampA','rampA',DEFAULTS.rampA,3);
+  setSlider('sRampB','vRampB','rampB',DEFAULTS.rampB,4);
+  setSlider('sEmis','vEmis','emis',DEFAULTS.emis,3);
+  setSlider('sShift','vShift','shift',DEFAULTS.shift,3);
+  setSlider('sThick','vThick','thickness',DEFAULTS.thickness,3);
+  uploadCard(DEFAULTS.thickness, .0195, CORNER_R);
+  st.up = null;
+  st.eye = null; st.yaw = -.035; st.pitch = .055; st.dist = 18.2; st.lens = 135;
+});
+
+/* ---------- 贴图 ---------- */
+function loadImageFile(file) {
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 1024;
+    cv.getContext('2d').drawImage(img, 0, 0, 1024, 1024);  // 与 Blender 一样 UV 铺满（拉伸）
+    const old = tex; tex = uploadTexture(cv); gl.deleteTexture(old);
+  };
+  img.src = URL.createObjectURL(file);
+}
+el('bTex').addEventListener('click', () => el('file').click());
+el('file').addEventListener('change', e => { if (e.target.files[0]) loadImageFile(e.target.files[0]); });
+
+const drop = el('drop');
+['dragenter', 'dragover'].forEach(t => window.addEventListener(t, e => { e.preventDefault(); drop.classList.add('on'); }));
+['dragleave', 'drop'].forEach(t => window.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('on'); }));
+window.addEventListener('drop', e => {
+  e.preventDefault(); drop.classList.remove('on');
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')) loadImageFile(f);
+});
+
+/* ---------- 交互 ---------- */
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', e => {
+  syncFromEye();
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  canvas.classList.add('drag'); canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  st.eye = null;
+  st.yaw = clamp(st.yaw - dx * 0.006, -1.1, 1.1);
+  st.pitch = clamp(st.pitch + dy * 0.006, -0.9, 0.9);
+});
+canvas.addEventListener('pointerup', e => {
+  dragging = false; canvas.classList.remove('drag');
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault(); syncFromEye();
+  st.dist = clamp(st.dist * (1 + Math.sign(e.deltaY) * 0.08), 7.0, 40.0);
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') el('bReset').click();
+  if (e.code === 'Space') { e.preventDefault(); st.autoSwing = !st.autoSwing; }
+});
+
+/* ---------- 自动摆动 ---------- */
+const t0 = performance.now();
+(function swing(now) {
+  if (st.autoSwing) {
+    const t = (now - t0) / 1000;
+    st.eye = null;
+    st.pitch = .06 + Math.sin(t * .9) * .30;
+    st.yaw = -.05 + Math.sin(t * .55) * .22;
+  }
+  requestAnimationFrame(swing);
+})(t0);
+
+/* ---------- 数值校验探针（不参与界面） ---------- */
+window.__glProbe = function (tiltDeg) {
+  const a = tiltDeg * Math.PI / 180, size = 32;
+  const eye = [0, Math.sin(a) * 6, Math.cos(a) * 6];
+  const fb = gl.createFramebuffer(), rb = gl.createRenderbuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, size, size);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
+  const keepW = canvas.width, keepH = canvas.height;
+  canvas.width = size; canvas.height = size;
+  gl.viewport(0, 0, size, size);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(prog);
+  gl.uniformMatrix4fv(U.uProj, false, M4.ortho(-1.2, 1.2, -1.2, 1.2, -20, 20));
+  gl.uniformMatrix4fv(U.uView, false, M4.lookAt(eye, [0, 0, 0], st.up || [0, 1, 0]));
+  gl.uniformMatrix4fv(U.uModel, false, M4.ident());
+  gl.uniform3fv(U.uCam, eye);
+  gl.uniform3fv(U.uLight, LIGHT);
+  gl.uniform1f(U.uLightPower, LIGHT_POWER);
+  gl.uniform1f(U.uBlend, st.blend);
+  gl.uniform1f(U.uGamma, st.gamma);
+  gl.uniform1f(U.uRampA, st.rampA);
+  gl.uniform1f(U.uRampB, st.rampB);
+  gl.uniform1f(U.uEmis, st.emis);
+  gl.uniform1f(U.uShift, st.shift);
+  gl.uniform1f(U.uRough, st.rough);
+  gl.uniform1i(U.uProbe, 1);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(U.uTex, 0);
+  gl.enable(gl.DEPTH_TEST);
+  gl.bindVertexArray(mesh.vao);
+  gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
+  gl.bindVertexArray(null);
+  const px = new Uint8Array(4);
+  gl.readPixels(size / 2, size / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb);
+  gl.uniform1i(U.uProbe, 0);
+  canvas.width = keepW; canvas.height = keepH;
+  return px[0] / 255;
+};
+window.__chain = t => chainOf(Math.cos(t * Math.PI / 180));
+window.__state = st;
+
+/* ---------- URL hash 入口： #blender 直达对照视角， #selftest 数值自检 ---------- */
+function runSelfTest() {
+  const rows = [0, 6, 10, 12, 13, 14, 16, 20, 30, 45, 64].map(d => {
+    const glv = window.__glProbe(d);
+    const c = window.__chain(d);
+    const err = Math.abs(glv - c.t * st.emis);
+    return `t=${String(d).padStart(2)}  gl=${glv.toFixed(4)}  cpu=${(c.t * st.emis).toFixed(4)}  err=${err.toFixed(4)}`;
+  });
+  document.title = 'selftest';
+  const box = document.createElement('pre');
+  box.style.cssText = 'position:fixed;left:0;top:0;z-index:99;margin:0;padding:18px;background:#000;color:#7dffa8;' +
+    'font:13px/1.7 ui-monospace,Consolas,monospace;white-space:pre';
+  box.textContent = 'GLSL(实测像素, 正交) vs CPU(同款公式)\n' + rows.join('\n');
+  document.body.appendChild(box);
+}
+/* ---------- URL hash 入口 ---------- */
+(function () {
+  const p = {};
+  location.hash.replace(/^#/, '').split('&').forEach(kv => {
+    const i = kv.indexOf('='); if (i < 0) return;
+    p[kv.slice(0, i)] = kv.slice(i + 1);
+  });
+  if (p.tilt !== undefined) { st.eye = null; st.yaw = 0; st.pitch = parseFloat(p.tilt) * Math.PI / 180; }
+  if (p.dist !== undefined) st.dist = parseFloat(p.dist);
+  if (p.lens !== undefined) st.lens = parseFloat(p.lens);
+  if (p.thick !== undefined) { el('sThick').value = p.thick; el('sThick').dispatchEvent(new Event('input')); }
+  if (p.blend !== undefined) { el('sBlend').value = p.blend; el('sBlend').dispatchEvent(new Event('input')); }
+  if (p.emis !== undefined) { el('sEmis').value = p.emis; el('sEmis').dispatchEvent(new Event('input')); }
+})();
+if (location.hash.indexOf('blender') >= 0) el('bBlender').click();
+if (location.hash.indexOf('selftest') >= 0) setTimeout(runSelfTest, 400);
+
+resize();
+frame();
+</script>
+</body>
+</html>

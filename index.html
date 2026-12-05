@@ -1,0 +1,555 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SSR 蛮胡子 · 镭射卡面 · Blender → WebGL</title>
+<style>
+  :root{
+    --ink:#f2efe8; --muted:#8f8b82; --line:rgba(255,255,255,.10);
+    --gold:#d9b168; --panel:rgba(14,15,19,.78);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:#0b0c10;color:var(--ink);overflow:hidden;
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;z-index:1}
+  #c.drag{cursor:grabbing}
+
+  .bg{position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:
+      radial-gradient(58% 46% at 50% 44%, rgba(120,132,190,.16) 0%, rgba(0,0,0,0) 62%),
+      radial-gradient(90% 80% at 50% 110%, rgba(0,0,0,.85) 0%, rgba(0,0,0,0) 60%),
+      #0b0c10}
+
+  .head{position:fixed;top:24px;left:28px;pointer-events:none;z-index:2}
+  .kicker{font:10.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.2em;
+    color:var(--gold);text-transform:uppercase;margin-bottom:10px}
+  h1{margin:0;font-size:19px;font-weight:600;letter-spacing:-.01em;color:#e9e5db}
+  h1 span{color:var(--muted);font-weight:400}
+
+  .hud{position:fixed;right:24px;top:24px;z-index:2;width:236px;background:var(--panel);
+    border:1px solid var(--line);border-radius:12px;padding:14px 15px 12px;
+    backdrop-filter:blur(16px) saturate(1.1);box-shadow:0 20px 50px -22px #000}
+  .hud h2{margin:0 0 10px;font:10px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.16em;
+    color:var(--muted);text-transform:uppercase;font-weight:500}
+  .row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:10px 0 3px}
+  .row label{font-size:12px;color:#cfccc4}
+  .row b{font:11px/1 ui-monospace,Menlo,Consolas,monospace;color:var(--gold);font-weight:500}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:14px;background:transparent;margin:0;cursor:ew-resize}
+  input[type=range]::-webkit-slider-runnable-track{height:2px;background:rgba(255,255,255,.16);border-radius:2px}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;border-radius:50%;
+    background:var(--gold);margin-top:-4px;box-shadow:0 0 0 3px rgba(217,177,104,.15)}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:13px}
+  button{font:11.5px/1.2 system-ui,"Microsoft YaHei",sans-serif;color:#dedbd4;background:rgba(255,255,255,.055);
+    border:1px solid var(--line);border-radius:7px;padding:8px 6px;cursor:pointer;transition:.15s}
+  button:hover{background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.2)}
+  button.on{background:rgba(217,177,104,.16);border-color:rgba(217,177,104,.45);color:#f6e8cb}
+  .note{margin-top:11px;padding-top:10px;border-top:1px solid var(--line);
+    font:10.5px/1.7 ui-monospace,Menlo,Consolas,monospace;color:#6e6b64}
+  .note i{font-style:normal;color:#a49f95}
+
+  .foot{position:fixed;left:28px;bottom:22px;z-index:2;font-size:11.5px;color:#6b6862;pointer-events:none}
+  .foot kbd{font:11px ui-monospace,Menlo,Consolas,monospace;padding:1px 5px;border:1px solid var(--line);
+    border-radius:4px;color:#a9a69e}
+  .load{position:fixed;inset:0;display:grid;place-items:center;background:#0b0c10;z-index:10;
+    font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;color:#8f8b82;letter-spacing:.08em;
+    transition:opacity .5s;text-align:center}
+  .load.off{opacity:0;pointer-events:none}
+  .err{position:fixed;inset:0;display:none;place-items:center;padding:40px;text-align:center;
+    background:#0b0c10;color:#e8b3a3;z-index:20;font-size:13px;line-height:1.8}
+  @media (max-width:760px){
+    .hud{left:14px;right:14px;top:auto;bottom:14px;width:auto}
+    .head{top:16px;left:16px} h1{font-size:16px}
+    .foot{display:none}
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="bg"></div>
+
+<div class="head">
+  <div class="kicker">Blender 材质 → WebGL</div>
+  <h1>SSR · 蛮胡子 <span>镭射卡面</span></h1>
+</div>
+
+<aside class="hud">
+  <h2>效果</h2>
+  <div class="row"><label>全息 / 镭射强度</label><b id="vFx">1.00×</b></div>
+  <input type="range" id="sFx" min="0" max="3" step="0.01" value="1">
+  <div class="row"><label>倾斜</label><b id="vTilt">0°</b></div>
+  <input type="range" id="sTilt" min="-55" max="55" step="0.5" value="0">
+  <div class="btns">
+    <button id="bSway">自动摆动</button>
+    <button id="bReset">复位视角</button>
+  </div>
+  <div class="note">1.00× 即 .blend 原值<br>
+    <i>层权重 → 伽玛 → 渐变</i> 控制折光纹<br>
+    <i>反射向量</i> 控制镭射滑动</div>
+</aside>
+
+<div class="foot">拖动旋转 · 滚轮缩放 · <kbd>R</kbd> 复位 · <kbd>空格</kbd> 自动摆动</div>
+<div class="load" id="load">载入卡面贴图…</div>
+<div class="err" id="err"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   SSR 蛮胡子 —— .blend 材质「SSR 蛮胡子001」逐节点移植
+   ---------------------------------------------------------------------
+   原图（58 节点）结构：
+     基础   TexCoord.UV → Image(SSR001) → Emission → Mix(Transparent, α=SSR001.a)
+            ↑ Image(SSR002) → Emission → Mix(…, α=SSR002.a)
+     折光   LayerWeight.Facing(0.5) → Gamma(0.18) → ColorRamp(白@0 → 黑@0.564955)
+            × Image(折光纹) → Emission
+     镭射   UV+CamZ → Mapping(2.26, rot-0.7173) ┐ Image(斜光柱纹理2)
+            (UV-0.5)+CamZ → Mapping(0.92, rot-0.6934) ┘ 相加
+            × Image(虹光遮罩) × Image(镭射, UV+反射向量) → Emission(×5)
+     虹光   Image(UI.rgb) × Image(镭射2, UV+反射向量) → Emission(×2)，按 UI.a 混合
+     合成   (基础 + 折光 + 镭射) 按 人物遮罩 与基础混合，再按 UI.a 叠加虹光
+   视图变换 Standard = 线性 → sRGB 直接编码。
+   ===================================================================== */
+
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+const fail = msg => {
+  const e = document.getElementById('err');
+  e.style.display = 'grid'; e.innerHTML = msg;
+  document.getElementById('load').classList.add('off');
+};
+if (!gl) { fail('这个浏览器没有可用的 WebGL2。'); throw new Error('no webgl2'); }
+
+/* ---------- 卡牌尺寸（.blend 实测） ---------- */
+const CARD_W = 0.734126, CARD_H = 1.0, CARD_HALF_W = CARD_W / 2, CARD_HALF_H = CARD_H / 2;
+const THICK = 0.001;
+
+/* ---------- mat4 ---------- */
+const M4 = {
+  persp(fovy, aspect, near, far) {
+    const f = 1 / Math.tan(fovy / 2), o = new Float32Array(16);
+    o[0] = f / aspect; o[5] = f; o[10] = (far + near) / (near - far); o[11] = -1;
+    o[14] = 2 * far * near / (near - far);
+    return o;
+  },
+  lookAt(eye, ctr, up) {
+    let zx = eye[0]-ctr[0], zy = eye[1]-ctr[1], zz = eye[2]-ctr[2];
+    let l = Math.hypot(zx, zy, zz) || 1; zx/=l; zy/=l; zz/=l;
+    let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
+    l = Math.hypot(xx, xy, xz) || 1; xx/=l; xy/=l; xz/=l;
+    const yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+    const o = new Float32Array(16);
+    o[0]=xx; o[1]=yx; o[2]=zx; o[3]=0;
+    o[4]=xy; o[5]=yy; o[6]=zy; o[7]=0;
+    o[8]=xz; o[9]=yz; o[10]=zz; o[11]=0;
+    o[12]=-(xx*eye[0]+xy*eye[1]+xz*eye[2]);
+    o[13]=-(yx*eye[0]+yy*eye[1]+yz*eye[2]);
+    o[14]=-(zx*eye[0]+zy*eye[1]+zz*eye[2]);
+    o[15]=1;
+    return o;
+  }
+};
+
+/* ---------- 着色器 ---------- */
+const VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNor;
+layout(location=2) in vec2 aUV;
+layout(location=3) in float aSide;
+uniform mat4 uProj, uView;
+out vec3 vP; out vec3 vN; out vec2 vUV; out float vSide;
+void main(){
+  vP = aPos; vN = aNor; vUV = aUV; vSide = aSide;
+  gl_Position = uProj * uView * vec4(aPos, 1.0);
+}`;
+
+const FS = `#version 300 es
+precision highp float;
+in vec3 vP; in vec3 vN; in vec2 vUV; in float vSide;
+
+uniform sampler2D uArt, uChar, uUI, uRefr, uLaser, uLaser2, uIris, uMask, uStreak;
+uniform sampler2D uBackBg, uBackL3, uBackL1, uBackMask;
+uniform vec3  uCam;
+uniform float uCamZ;       // camera 空间 (1,1,1) 的 Z（对应 VectorTransform WORLD→CAMERA）
+uniform float uFx;         // 效果强度倍率（1.0 = 原值）
+
+out vec4 fragColor;
+
+const float PI = 3.14159265359;
+float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+/* Blender 视图变换 Standard：线性 → sRGB */
+vec3 toSRGB(vec3 c){
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(hi, lo, step(c, vec3(0.0031308)));
+}
+
+/* Mapping 节点 POINT 模式：先缩放，再旋转，最后平移 */
+vec2 mapPoint(vec2 p, vec2 s, float rotZ){
+  vec2 q = p * s;
+  float c = cos(rotZ), si = sin(rotZ);
+  return vec2(q.x * c - q.y * si, q.x * si + q.y * c);
+}
+
+void main(){
+  vec2 uv = vUV;
+  vec3 N = normalize(vN);
+  vec3 V = normalize(uCam - vP);
+  float NdotV = clamp(dot(N, V), -1.0, 1.0);
+
+  /* Blender 的 TextureCoord.Reflection = reflect(I, N)，I = -V  →  2(N·V)N - V */
+  vec3 refl = 2.0 * NdotV * N - V;
+
+  /* Layer Weight · Facing（blend=0.5 → 1 - N·V，已用渲染像素校准过同一套曲线） */
+  float facing = 1.0 - clamp(NdotV, 0.0, 1.0);
+
+  if (vSide < 0.5) {
+    /* ================= 正面 ================= */
+    vec4 art = texture(uArt, uv);
+    vec4 chr = texture(uChar, uv);
+
+    /* 基础：两张 alpha 混合 */
+    vec3  baseC = mix(art.rgb, chr.rgb, chr.a);
+    float baseA = mix(art.a, 1.0, chr.a);
+
+    /* 折光：Facing → Gamma(0.18) → Ramp(白@0 → 黑@0.564955) × 折光纹 */
+    float g  = pow(facing, 0.18);
+    float rp = clamp(1.0 - g / 0.564955, 0.0, 1.0);
+    vec3  holo = vec3(luma(texture(uRefr, uv).rgb) * rp);
+
+    /* 斜光柱：两组映射 UV，各自乘、相加，再乘虹光遮罩 */
+    float zc = uCamZ;
+    vec2 uvA = mapPoint(uv + vec2(zc), vec2(2.26), -0.717330);
+    vec2 uvB = mapPoint((uv - 0.5) + vec2(zc), vec2(0.92), -0.693419);
+    float sA = luma(texture(uStreak, uvA).rgb);
+    float sB = luma(texture(uStreak, uvB).rgb);
+    float iris = luma(texture(uIris, uv).rgb);
+    float amt  = iris * (sA + sB);
+
+    /* 镭射：UV 偏移 = 反射向量（世界系） */
+    vec3 laser  = texture(uLaser,  uv + refl.xy).rgb;
+    vec3 streak = laser * amt * 5.0;
+
+    /* 虹光：UI 线稿 × 镭射2（同样由反射向量滑动），按 UI.a 叠加 */
+    vec4 ui = texture(uUI, uv);
+    vec3 rainbow = ui.rgb * texture(uLaser2, uv + refl.xy).rgb * 2.0;
+
+    /* 合成 */
+    vec3 full  = baseC + holo + streak;
+    float mask = luma(texture(uMask, uv).rgb);
+    vec3 c = mix(full, baseC, mask);
+    c = mix(c, rainbow, ui.a);
+    c *= uFx;
+
+    fragColor = vec4(toSRGB(clamp(c, 0.0, 1.0)), clamp(baseA, 0.0, 1.0));
+    return;
+  }
+
+  /* ================= 背面（材质.008 的近似） ================= */
+  vec4 bg  = texture(uBackBg, uv);
+  float gb = pow(facing, 0.31);
+  float rb = 1.0 - clamp((gb - 0.11178) / (0.35045 - 0.11178), 0.0, 1.0);
+  float msk = luma(texture(uBackMask, uv).rgb);
+  vec3  l3  = texture(uBackL3, uv).rgb;
+  vec3  l1  = texture(uBackL1, uv).rgb;
+  float lit = 0.16 + 0.84 * clamp(NdotV, 0.0, 1.0);
+  vec3 c = bg.rgb * lit + l3 * (1.0 - msk) * 0.25 + l1 * rb * 0.30;
+  fragColor = vec4(toSRGB(clamp(c, 0.0, 1.0)), clamp(bg.a, 0.0, 1.0));
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s);
+    fail('着色器编译失败：<br><pre style="text-align:left;font-size:11px">' + log + '</pre>');
+    throw new Error(log);
+  }
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { fail('着色器链接失败'); throw new Error('link'); }
+gl.useProgram(prog);
+
+const U = {};
+['uProj','uView','uCam','uCamZ','uFx','uArt','uChar','uUI','uRefr','uLaser','uLaser2','uIris','uMask','uStreak',
+ 'uBackBg','uBackL3','uBackL1','uBackMask']
+  .forEach(n => U[n] = gl.getUniformLocation(prog, n));
+
+/* ---------- 网格：正面 + 背面 ---------- */
+function makeCardMesh() {
+  const W = CARD_HALF_W, H = CARD_HALF_H;
+  const P = [], N = [], T = [], S = [], I = [];
+  const push = (x, y, z, nx, ny, nz, u, v, side) => {
+    P.push(x, y, z); N.push(nx, ny, nz); T.push(u, v); S.push(side);
+    return P.length / 3 - 1;
+  };
+  // 卡片位于 XZ 平面，正面法线 -Y（与 .blend 中卡牌朝向一致）
+  const f0 = push(-W, 0, -H, 0, -1, 0, 0, 0, 0);
+  const f1 = push( W, 0, -H, 0, -1, 0, 1, 0, 0);
+  const f2 = push( W, 0,  H, 0, -1, 0, 1, 1, 0);
+  const f3 = push(-W, 0,  H, 0, -1, 0, 0, 1, 0);
+  I.push(f0, f1, f2, f0, f2, f3);
+  const b0 = push(-W, THICK, -H, 0, 1, 0, 0, 0, 1);
+  const b1 = push( W, THICK, -H, 0, 1, 0, 1, 0, 1);
+  const b2 = push( W, THICK,  H, 0, 1, 0, 1, 1, 1);
+  const b3 = push(-W, THICK,  H, 0, 1, 0, 0, 1, 1);
+  I.push(b0, b2, b1, b0, b3, b2);
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const mk = (data, loc, size) => {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  };
+  mk(P, 0, 3); mk(N, 1, 3); mk(T, 2, 2); mk(S, 3, 1);
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return { vao, count: I.length };
+}
+const mesh = makeCardMesh();
+
+/* ---------- 贴图 ---------- */
+const TEX_FILES = {
+  uArt:  'SSR_蛮胡子001.png',
+  uChar: 'SSR_蛮胡子002.png',
+  uUI:   'SSR_蛮胡子UI.png',
+  uRefr: '折光纹.png',
+  uLaser:'镭射.png',
+  uLaser2:'镭射2.png',
+  uIris: '虹光遮罩.png',
+  uMask: '人物遮罩.png',
+  uStreak:'斜光柱纹理2.png',
+  uBackBg:'卡背背景.png',
+  uBackL3:'卡背_003.png',
+  uBackL1:'卡背_001.png',
+  uBackMask:'遮光纹.png'
+};
+const tex = {};
+
+function loadTexture(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      resolve(t);
+    };
+    img.onerror = () => reject(new Error('无法载入 ' + url +
+      '（若用 file:// 打开会被浏览器拦截，请通过本地 http 打开，见 start.cmd）'));
+    img.src = url;
+  });
+}
+
+async function loadAll() {
+  const keys = Object.keys(TEX_FILES);
+  const results = await Promise.all(keys.map(k =>
+    loadTexture('tex/' + encodeURIComponent(TEX_FILES[k]))));
+  keys.forEach((k, i) => tex[k] = results[i]);
+}
+
+/* ---------- 状态 ---------- */
+const st = {
+  yaw: 0, pitch: 0, dist: 2.05, fov: 32 * Math.PI / 180,
+  fx: 1.0, sway: false
+};
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+function camPos() {
+  const cy = Math.cos(st.pitch);
+  return [
+    Math.sin(st.yaw) * cy * st.dist,
+    -Math.cos(st.yaw) * cy * st.dist,
+    Math.sin(st.pitch) * st.dist
+  ];
+}
+
+/* ---------- 渲染 ---------- */
+let running = false;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+}
+
+function draw() {
+  resize();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  const eye = camPos();
+  const L = Math.hypot(eye[0], eye[1], eye[2]) || 1;
+  // camera 本地 +Z（世界系）→ VectorTransform(WORLD→CAMERA) 对 (1,1,1) 的 Z 分量
+  const camZ = (eye[2] / L) * 3.0;   // dot(axisZ, (1,1,1))，axisZ = eye/L
+
+  const aspect = canvas.width / Math.max(canvas.height, 1);
+  gl.useProgram(prog);
+  gl.uniformMatrix4fv(U.uProj, false, M4.persp(st.fov, aspect, 0.05, 40));
+  gl.uniformMatrix4fv(U.uView, false, M4.lookAt(eye, [0, 0, 0], [0, 0, 1]));
+  gl.uniform3fv(U.uCam, eye);
+  gl.uniform1f(U.uCamZ, camZ);
+  gl.uniform1f(U.uFx, st.fx);
+  Object.keys(TEX_FILES).forEach((k, i) => {
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, tex[k]);
+    gl.uniform1i(U[k], i);
+  });
+  gl.disable(gl.CULL_FACE);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.bindVertexArray(mesh.vao);
+  gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  gl.bindVertexArray(null);
+}
+
+function loop() {
+  if (!running) return;
+  draw();
+  requestAnimationFrame(loop);
+}
+
+/* ---------- 读数与控件 ---------- */
+const el = id => document.getElementById(id);
+const TILT_MAX = 55;
+function setTilt(deg) {
+  st.yaw = 0;
+  st.pitch = deg * Math.PI / 180;
+  el('sTilt').value = deg;
+  el('vTilt').textContent = deg.toFixed(0) + '°';
+  draw();
+}
+el('sTilt').addEventListener('input', e => setTilt(parseFloat(e.target.value)));
+el('sFx').addEventListener('input', e => {
+  st.fx = parseFloat(e.target.value);
+  el('vFx').textContent = st.fx.toFixed(2) + '×';
+  draw();
+});
+el('bSway').addEventListener('click', () => {
+  st.sway = !st.sway;
+  el('bSway').classList.toggle('on', st.sway);
+});
+el('bReset').addEventListener('click', () => {
+  st.yaw = 0; st.pitch = 0; st.dist = 2.05;
+  el('sTilt').value = 0; el('vTilt').textContent = '0°';
+  draw();
+});
+
+/* ---------- 交互：拖动旋转 ---------- */
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', e => {
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  canvas.classList.add('drag');
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  st.yaw   = clamp(st.yaw - dx * 0.006, -1.2, 1.2);
+  st.pitch = clamp(st.pitch + dy * 0.006, -1.0, 1.0);
+  el('sTilt').value = (st.pitch * 180 / Math.PI).toFixed(1);
+  el('vTilt').textContent = (st.pitch * 180 / Math.PI).toFixed(0) + '°';
+  draw();
+});
+canvas.addEventListener('pointerup', e => {
+  dragging = false; canvas.classList.remove('drag');
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  st.dist = clamp(st.dist * (1 + Math.sign(e.deltaY) * 0.07), 1.25, 4.2);
+  draw();
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') el('bReset').click();
+  if (e.code === 'Space') { e.preventDefault(); el('bSway').click(); }
+});
+
+/* ---------- 自动摆动 ---------- */
+const t0 = performance.now();
+let lastL = 0;
+function sway(now) {
+  requestAnimationFrame(sway);
+  if (!st.sway) return;
+  const t = (now - t0) / 1000;
+  st.pitch = Math.sin(t * 0.85) * 0.42;
+  st.yaw = Math.sin(t * 0.42) * 0.30;
+  el('sTilt').value = (st.pitch * 180 / Math.PI).toFixed(1);
+  el('vTilt').textContent = (st.pitch * 180 / Math.PI).toFixed(0) + '°';
+  draw();
+}
+requestAnimationFrame(sway);
+
+/* ---------- 启动 ---------- */
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (q.has('yaw')) st.yaw = parseFloat(q.get('yaw')) * Math.PI / 180;
+  if (q.has('pitch')) st.pitch = parseFloat(q.get('pitch')) * Math.PI / 180;
+  if (q.has('dist')) st.dist = parseFloat(q.get('dist'));
+  if (q.has('fx')) st.fx = parseFloat(q.get('fx'));
+  if (q.has('pitch')) { el('sTilt').value = q.get('pitch'); el('vTilt').textContent = q.get('pitch') + '°'; }
+  if (q.has('fx')) { el('sFx').value = q.get('fx'); el('vFx').textContent = parseFloat(q.get('fx')).toFixed(2) + '×'; }
+})();
+loadAll().then(() => {
+  const ld = document.getElementById('load');
+  ld.classList.add('off');
+  ld.style.opacity = '0';
+  ld.style.transition = 'none';
+  setTimeout(() => { ld.style.display = 'none'; }, 60);
+  running = true;
+  draw();              // 立即绘制一帧（不依赖 rAF，便于截图/弱 GPU）
+  loop();
+  window.__ready = true;
+}).catch(err => {
+  console.error(err);
+  fail('卡面贴图载入失败。<br><br>' + err.message);
+});
+
+/* ---------- 调试 / 自检 ---------- */
+window.__probe = () => {
+  draw();
+  const w = canvas.width, h = canvas.height;
+  const buf = new Uint8Array(4);
+  const pts = [[0.5, 0.5], [0.5, 0.3], [0.5, 0.7], [0.3, 0.5], [0.7, 0.5]];
+  const rows = pts.map(([u, v]) => {
+    gl.readPixels(Math.round(u * w), Math.round(v * h), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    return `(${u},${v}) rgba=${buf[0]},${buf[1]},${buf[2]},${buf[3]}`;
+  });
+  const box = document.createElement('pre');
+  box.style.cssText = 'position:fixed;left:0;top:70px;z-index:99;margin:0;padding:12px;background:#000;color:#7dffa8;font:12px/1.6 ui-monospace,Consolas,monospace';
+  box.textContent = 'canvas ' + w + 'x' + h + '\n' + rows.join('\n') +
+    '\ntex loaded: ' + Object.keys(tex).length + '/' + Object.keys(TEX_FILES).length;
+  document.body.appendChild(box);
+  return rows.join(' | ');
+};
+if (location.search.indexOf('probe') >= 0) setTimeout(() => window.__probe(), 1200);
+window.__setView = (yawDeg, pitchDeg, dist) => {
+  st.yaw = yawDeg * Math.PI / 180;
+  st.pitch = pitchDeg * Math.PI / 180;
+  if (dist) st.dist = dist;
+  draw();
+};
+window.__setFx = v => { st.fx = v; el('sFx').value = v; el('vFx').textContent = v.toFixed(2) + '×'; draw(); };
+window.__state = st;
+</script>
+</body>
+</html>
